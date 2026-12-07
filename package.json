@@ -30,7 +30,7 @@
     "babel-plugin-istanbul": "^6.0.0",
     "babel-plugin-transform-export-default-name": "^2.1.0",
     "coveralls": "^3.1.1",
-    "eslint": "^8.10.0",
+    "eslint": "~8.39.0",
     "eslint-config-canonical": "^33.0.1",
     "express": "^4.17.3",
     "fastify": "^3.27.2",
@@ -38,7 +38,6 @@
     "got": "^11.8.2",
     "husky": "^7.0.2",
     "nyc": "^15.1.0",
-    "pem": "^1.14.4",
     "semantic-release": "^17.4.7",
     "sinon": "^11.1.2",
     "ts-node": "^10.2.1",
@@ -64,10 +63,10 @@
     "url": "https://github.com/gajus/http-terminator"
   },
   "scripts": {
-    "build": "rm -fr ./dist && tsc",
+    "build": "node --eval \"require('node:fs').rmSync('dist', {force: true, recursive: true})\" && tsc",
     "generate-readme": "gitdown ./.README/README.md --output-file ./README.md",
     "lint": "eslint ./src ./test && tsc --noEmit",
-    "test": "NODE_ENV=test ava --serial --verbose"
+    "test": "ava --serial --verbose"
   },
   "typings": "./dist/src/index.d.ts",
   "version": "1.0.0"
