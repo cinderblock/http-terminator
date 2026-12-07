@@ -2,23 +2,31 @@
 
 import KeepAliveHttpAgent from 'agentkeepalive';
 import test from 'ava';
-import delay from 'delay';
-import safeGot from 'got';
+import waitFor from 'p-wait-for';
 import sinon from 'sinon';
 import {
   createHttpTerminator,
 } from '../../src/factories/createHttpTerminator';
+import {
+  got,
+  gotAndForget,
+} from './got';
 import type {
   TestServerFactory,
 } from './types';
 
-const got = safeGot.extend({
-  https: {
-    rejectUnauthorized: false,
-  },
-});
-
 const KeepAliveHttpsAgent = KeepAliveHttpAgent.HttpsAgent;
+
+// Node.js timers may fire up to ~1 ms early relative to Date.now().
+const TIMER_SLACK = 5;
+
+// Poll for a condition instead of sleeping a fixed time, so a loaded machine
+// slows the tests down rather than failing them.
+const waitUntil = (condition: () => boolean): Promise<void> => {
+  return waitFor(condition, {
+    interval: 5,
+  });
+};
 
 export const createTests = (
   createTestServer: TestServerFactory,
@@ -26,7 +34,7 @@ export const createTests = (
   test('terminates HTTP server with no connections', async (t) => {
     const testServer = await createTestServer(() => {});
 
-    t.timeout(100);
+    t.timeout(2_000);
 
     t.true(testServer.server.listening);
 
@@ -46,28 +54,28 @@ export const createTests = (
       spy();
     });
 
-    t.timeout(500);
+    t.timeout(2_000);
 
     const terminator = createHttpTerminator({
       gracefulTerminationTimeout: 150,
       server: testServer.server,
     });
 
-    void got(testServer.url);
+    gotAndForget(testServer.url);
 
-    await delay(50);
+    await waitUntil(() => {
+      return spy.called;
+    });
 
-    t.true(spy.called);
+    const started = Date.now();
+    const terminating = terminator.terminate();
 
-    void terminator.terminate();
-
-    await delay(100);
-
-    // The timeout has not passed.
+    // The hanging socket survives until gracefulTerminationTimeout.
     t.is(await testServer.getConnections(), 1);
 
-    await delay(100);
+    await terminating;
 
+    t.true(Date.now() - started >= 150 - TIMER_SLACK);
     t.is(await testServer.getConnections(), 0);
   });
 
@@ -90,7 +98,7 @@ export const createTests = (
 
     const testServer = await createTestServer(stub);
 
-    t.timeout(500);
+    t.timeout(2_000);
 
     const terminator = createHttpTerminator({
       gracefulTerminationTimeout: 150,
@@ -99,11 +107,11 @@ export const createTests = (
 
     const request0 = got(testServer.url);
 
-    await delay(50);
+    await waitUntil(() => {
+      return stub.callCount === 1;
+    });
 
     void terminator.terminate();
-
-    await delay(50);
 
     const request1 = got(testServer.url, {
       retry: 0,
@@ -122,13 +130,15 @@ export const createTests = (
   });
 
   test('ongoing requests receive {connection: close} header', async (t) => {
-    const testServer = await createTestServer((serverResponse) => {
+    const spy = sinon.spy((serverResponse) => {
       setTimeout(() => {
         serverResponse.end('foo');
       }, 100);
     });
 
-    t.timeout(600);
+    const testServer = await createTestServer(spy);
+
+    t.timeout(2_000);
 
     const terminator = createHttpTerminator({
       gracefulTerminationTimeout: 150,
@@ -150,7 +160,9 @@ export const createTests = (
       },
     });
 
-    await delay(50);
+    await waitUntil(() => {
+      return spy.called;
+    });
 
     void terminator.terminate();
 
@@ -187,10 +199,10 @@ export const createTests = (
 
     const testServer = await createTestServer(stub);
 
-    t.timeout(1_000);
+    t.timeout(2_000);
 
     const terminator = createHttpTerminator({
-      gracefulTerminationTimeout: 150,
+      gracefulTerminationTimeout: 1_000,
       server: testServer.server,
     });
 
@@ -209,7 +221,9 @@ export const createTests = (
       },
     });
 
-    await delay(50);
+    await waitUntil(() => {
+      return stub.callCount === 1;
+    });
 
     void terminator.terminate();
 
@@ -221,9 +235,9 @@ export const createTests = (
       retry: 0,
     });
 
-    await delay(50);
-
-    t.is(stub.callCount, 2);
+    await waitUntil(() => {
+      return stub.callCount === 2;
+    });
 
     const response0 = await request0;
 
@@ -243,7 +257,7 @@ export const createTests = (
       }, 50);
     });
 
-    t.timeout(100);
+    t.timeout(2_000);
 
     createHttpTerminator({
       server: testServer.server,

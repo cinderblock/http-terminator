@@ -31,10 +31,10 @@ export const createFastifyServer: TestServerFactory = async (requestHandler) => 
     return promisify(server.getConnections.bind(server))();
   };
 
-  const address = await app.listen(0);
+  const address = await app.listen(0, '127.0.0.1');
 
   const port = Number(address.split(':')[2]);
-  const url = 'http://localhost:' + port;
+  const url = 'http://127.0.0.1:' + port;
 
   return {
     getConnections,

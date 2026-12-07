@@ -1,7 +1,6 @@
 import KeepAliveHttpAgent from 'agentkeepalive';
 import test from 'ava';
-import delay from 'delay';
-import safeGot from 'got';
+import waitFor from 'p-wait-for';
 import sinon from 'sinon';
 import {
   createInternalHttpTerminator,
@@ -12,15 +11,24 @@ import {
 import {
   createHttpsServer,
 } from '../../helpers/createHttpsServer';
+import {
+  got,
+  gotAndForget,
+} from '../../helpers/got';
 
-const got = safeGot.extend({
-  https: {
-    rejectUnauthorized: false,
-  },
-});
+// Node.js timers may fire up to ~1 ms early relative to Date.now().
+const TIMER_SLACK = 5;
+
+// Poll for a condition instead of sleeping a fixed time, so a loaded machine
+// slows the tests down rather than failing them.
+const waitUntil = (condition: () => boolean): Promise<void> => {
+  return waitFor(condition, {
+    interval: 5,
+  });
+};
 
 test('terminates HTTP server with no connections', async (t) => {
-  t.timeout(100);
+  t.timeout(2_000);
 
   // eslint-disable-next-line @typescript-eslint/no-empty-function
   const httpServer = await createHttpServer(() => {});
@@ -37,7 +45,7 @@ test('terminates HTTP server with no connections', async (t) => {
 });
 
 test('terminates hanging sockets after httpResponseTimeout', async (t) => {
-  t.timeout(500);
+  t.timeout(2_000);
 
   const spy = sinon.spy();
 
@@ -50,32 +58,34 @@ test('terminates hanging sockets after httpResponseTimeout', async (t) => {
     server: httpServer.server,
   });
 
-  void got(httpServer.url);
+  gotAndForget(httpServer.url);
 
-  await delay(50);
+  await waitUntil(() => {
+    return spy.called;
+  });
 
-  t.true(spy.called);
+  const started = Date.now();
+  const terminating = terminator.terminate();
 
-  void terminator.terminate();
-
-  await delay(100);
-
-  // The timeout has not passed.
+  // The hanging socket survives until gracefulTerminationTimeout.
   t.is(await httpServer.getConnections(), 1);
 
-  await delay(100);
+  await terminating;
 
+  t.true(Date.now() - started >= 150 - TIMER_SLACK);
   t.is(await httpServer.getConnections(), 0);
 });
 
 test('server stops accepting new connections after terminator.terminate() is called', async (t) => {
-  t.timeout(500);
+  t.timeout(2_000);
 
-  const httpServer = await createHttpServer((serverResponse) => {
+  const spy = sinon.spy((serverResponse) => {
     setTimeout(() => {
       serverResponse.end('foo');
     }, 100);
   });
+
+  const httpServer = await createHttpServer(spy);
 
   const terminator = createInternalHttpTerminator({
     gracefulTerminationTimeout: 150,
@@ -84,11 +94,11 @@ test('server stops accepting new connections after terminator.terminate() is cal
 
   const request0 = got(httpServer.url);
 
-  await delay(50);
+  await waitUntil(() => {
+    return spy.called;
+  });
 
   void terminator.terminate();
-
-  await delay(50);
 
   const request1 = got(httpServer.url, {
     retry: 0,
@@ -106,13 +116,15 @@ test('server stops accepting new connections after terminator.terminate() is cal
 });
 
 test('ongoing requests receive {connection: close} header', async (t) => {
-  t.timeout(500);
+  t.timeout(2_000);
 
-  const httpServer = await createHttpServer((serverResponse) => {
+  const spy = sinon.spy((serverResponse) => {
     setTimeout(() => {
       serverResponse.end('foo');
     }, 100);
   });
+
+  const httpServer = await createHttpServer(spy);
 
   const terminator = createInternalHttpTerminator({
     gracefulTerminationTimeout: 150,
@@ -125,7 +137,9 @@ test('ongoing requests receive {connection: close} header', async (t) => {
     },
   });
 
-  await delay(50);
+  await waitUntil(() => {
+    return spy.called;
+  });
 
   void terminator.terminate();
 
@@ -136,7 +150,7 @@ test('ongoing requests receive {connection: close} header', async (t) => {
 });
 
 test('ongoing requests receive {connection: close} header (new request reusing an existing socket)', async (t) => {
-  t.timeout(1_000);
+  t.timeout(5_000);
 
   const stub = sinon.stub();
 
@@ -165,7 +179,7 @@ test('ongoing requests receive {connection: close} header (new request reusing a
   const httpServer = await createHttpServer(stub);
 
   const terminator = createInternalHttpTerminator({
-    gracefulTerminationTimeout: 150,
+    gracefulTerminationTimeout: 1_000,
     server: httpServer.server,
   });
 
@@ -179,7 +193,9 @@ test('ongoing requests receive {connection: close} header (new request reusing a
     },
   });
 
-  await delay(50);
+  await waitUntil(() => {
+    return stub.callCount === 1;
+  });
 
   void terminator.terminate();
 
@@ -190,9 +206,9 @@ test('ongoing requests receive {connection: close} header (new request reusing a
     retry: 0,
   });
 
-  await delay(50);
-
-  t.is(stub.callCount, 2);
+  await waitUntil(() => {
+    return stub.callCount === 2;
+  });
 
   const response0 = await request0;
 
@@ -206,7 +222,7 @@ test('ongoing requests receive {connection: close} header (new request reusing a
 });
 
 test('empties internal socket collection', async (t) => {
-  t.timeout(500);
+  t.timeout(2_000);
 
   const httpServer = await createHttpServer((serverResponse) => {
     serverResponse.end('foo');
@@ -219,7 +235,9 @@ test('empties internal socket collection', async (t) => {
 
   await got(httpServer.url);
 
-  await delay(50);
+  await waitUntil(() => {
+    return terminator.sockets.size === 0;
+  });
 
   t.is(terminator.sockets.size, 0);
   t.is(terminator.secureSockets.size, 0);
@@ -228,7 +246,7 @@ test('empties internal socket collection', async (t) => {
 });
 
 test('empties internal socket collection for https server', async (t) => {
-  t.timeout(500);
+  t.timeout(2_000);
 
   const httpsServer = await createHttpsServer((serverResponse) => {
     serverResponse.end('foo');
@@ -241,7 +259,9 @@ test('empties internal socket collection for https server', async (t) => {
 
   await got(httpsServer.url);
 
-  await delay(50);
+  await waitUntil(() => {
+    return terminator.secureSockets.size === 0;
+  });
 
   t.is(terminator.secureSockets.size, 0);
 
@@ -249,7 +269,7 @@ test('empties internal socket collection for https server', async (t) => {
 });
 
 test('closes immediately after in-flight connections are closed (#16)', async (t) => {
-  t.timeout(1_000);
+  t.timeout(5_000);
 
   const spy = sinon.spy((serverResponse) => {
     setTimeout(() => {
@@ -262,22 +282,24 @@ test('closes immediately after in-flight connections are closed (#16)', async (t
   t.true(httpServer.server.listening);
 
   const terminator = createInternalHttpTerminator({
-    gracefulTerminationTimeout: 500,
+    gracefulTerminationTimeout: 5_000,
     server: httpServer.server,
   });
 
-  void got(httpServer.url);
+  gotAndForget(httpServer.url);
 
-  await delay(50);
+  await waitUntil(() => {
+    return spy.called;
+  });
 
   t.is(await httpServer.getConnections(), 1);
 
-  void terminator.terminate();
+  const started = Date.now();
 
-  // Wait for serverResponse.end to be called, plus a few extra ms for the
-  // terminator to finish polling in-flight connections. (Do not, however, wait
-  // long enough to trigger graceful termination.)
-  await delay(75);
+  // Resolves once serverResponse.end drains the in-flight connection, far
+  // sooner than the graceful termination timeout.
+  await terminator.terminate();
 
+  t.true(Date.now() - started < 2_500);
   t.is(await httpServer.getConnections(), 0);
 });

@@ -32,10 +32,10 @@ export const createHttpServer: TestServerFactory = (requestHandler) => {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
 
-    server.listen(() => {
+    server.listen(0, '127.0.0.1', () => {
       // @ts-expect-error-error address should be always available inside the `.listen()` block.
       const port = server.address().port;
-      const url = 'http://localhost:' + port;
+      const url = 'http://127.0.0.1:' + port;
 
       resolve({
         getConnections,

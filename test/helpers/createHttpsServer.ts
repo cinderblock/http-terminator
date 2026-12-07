@@ -4,26 +4,15 @@ import {
 import {
   promisify,
 } from 'util';
-import pem from 'pem';
+import {
+  testServerTls,
+} from './tls';
 import type {
   TestServerFactory,
 } from './types';
 
 export const createHttpsServer: TestServerFactory = async (requestHandler) => {
-  const {
-    serviceKey,
-    certificate,
-    csr,
-  } = await promisify(pem.createCertificate)({
-    days: 365,
-    selfSigned: true,
-  });
-
-  const httpsOptions = {
-    ca: csr,
-    cert: certificate,
-    key: serviceKey,
-  };
+  const httpsOptions = testServerTls;
 
   const server = createServer(
     httpsOptions,
@@ -51,10 +40,10 @@ export const createHttpsServer: TestServerFactory = async (requestHandler) => {
   return await new Promise((resolve, reject) => {
     server.once('error', reject);
 
-    server.listen(() => {
+    server.listen(0, '127.0.0.1', () => {
       // @ts-expect-error-error address should be always available inside the `.listen()` block.
       const port = server.address().port;
-      const url = 'https://localhost:' + port;
+      const url = 'https://127.0.0.1:' + port;
 
       resolve({
         getConnections,

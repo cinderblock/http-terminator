@@ -32,9 +32,9 @@ export const createExpressServer: TestServerFactory = (requestHandler) => {
   };
 
   return new Promise((resolve, reject) => {
-    server = app.listen(() => {
+    server = app.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
-      const url = 'http://localhost:' + port;
+      const url = 'http://127.0.0.1:' + port;
 
       resolve({
         getConnections,
