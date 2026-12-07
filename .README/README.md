@@ -1,12 +1,14 @@
 # http-terminator 🦾
 
-[![Travis build status](http://img.shields.io/travis/gajus/http-terminator/master.svg?style=flat-square)](https://travis-ci.com/gajus/http-terminator)
+[![CI](https://github.com/cinderblock/http-terminator/actions/workflows/ci.yml/badge.svg)](https://github.com/cinderblock/http-terminator/actions/workflows/ci.yml)
 [![Coveralls](https://img.shields.io/coveralls/gajus/http-terminator.svg?style=flat-square)](https://coveralls.io/github/gajus/http-terminator)
 [![NPM version](http://img.shields.io/npm/v/http-terminator.svg?style=flat-square)](https://www.npmjs.org/package/http-terminator)
 [![Canonical Code Style](https://img.shields.io/badge/code%20style-canonical-blue.svg?style=flat-square)](https://github.com/gajus/canonical)
 [![Twitter Follow](https://img.shields.io/twitter/follow/kuizinas.svg?style=social&label=Follow)](https://twitter.com/kuizinas)
 
 Gracefully terminates HTTP(S) server.
+
+> **Fork of [gajus/http-terminator](https://github.com/gajus/http-terminator).** The library code is unchanged from upstream. This fork adds Windows support for the development scripts, GitHub Actions CI on Linux, macOS, and Windows, a committed `bun.lock`, and tests that pass on current Node.js releases and under load.
 
 {"gitdown": "contents"}
 

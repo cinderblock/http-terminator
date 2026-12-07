@@ -10,5 +10,6 @@ node_modules
 !.gitignore
 !.npmignore
 !.README
-!.travis.yml
+!.gitattributes
+!.github
 /package-lock.json
